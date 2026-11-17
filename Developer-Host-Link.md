@@ -15,6 +15,16 @@ every request is refused and changes nothing. `ping`, `rd` and `wr` work as with
 The serial port is in every USB set while developer mode is on, MTP included (S-10a.010). Turning MTP on or
 off re-enumerates the device: reopen the port.
 
+## Files over MTP
+
+The developer menu's **2 MTP file transfer** shares the internal drive read-write (S-10b, level W). A
+computer's file manager, or `tools/mtpcp.py` (`ls`, `put`, `verify`, `rm`, `mkdir`, `mv`, `tree`), can copy,
+delete, move and rename files and folders and set their dates. Each change is flushed to the eMMC before the
+computer is answered. `lost+found` cannot be deleted, moved or renamed; a name that exists is never
+replaced, so a copy over an existing file is refused (delete it first, as `mtpcp.py put` does). Nothing
+outside the drive can be reached, and the bootloader's own files on it (`bootloader.settings`, `os.ldr`,
+`upgrade/`) are not protected.
+
 ## Requests
 
 | Request | What it does |
@@ -32,11 +42,13 @@ off re-enumerates the device: reopen the port.
 | `dev-key KEY...` | Press keys: `1`–`8`, `white`, `back`, `help`, `shift`, a key number (`0x12`), or `KEY:down`/`KEY:up`. Keys queued behind a long operation act after it |
 | `dev-shot OUT.png` | The frame buffer as a PNG |
 | `dev-start` | Why this start's OS start failed ([below](#why-the-os-did-not-start)) |
+| `dev-stream` | How this start sent the slave its boot stream ([below](#the-slaves-boot-stream)) |
 | `log [S]` | The log for S seconds (default 10), including an install's failed step and cause |
 | `nordic-info` | The Nordic's `mode`, `sw_version`, `bl_version`, `boot_slot`; changes nothing |
-| `continue-os` | Restart the unit so that its next start boots the OS (S-10c.076), even with Start in boot menu on. If the second processor does not answer, the restart is a plain one and Start in boot menu applies. Needs no developer mode; `continue-os --sysex` prints it as a MIDI SysEx message for a unit without a serial port |
+| `continue-os` | Restart the unit so that its next start boots the OS (S-10c.076), even with Start in boot menu on. If the slave does not answer, the restart is a plain one and Start in boot menu applies. Needs no developer mode; `continue-os --sysex` prints it as a MIDI SysEx message for a unit without a serial port |
 | `dev-bench`, `dev-check`, `dev-extract` | Time the firmware package check and extraction ([below](#timing-the-package-check)) |
 | `dev-link-record`, `dev-link-test [N]` | The bridge link's record and its bench ([below](#the-bridge-link)) |
+| `dev-quad-reply [N] [options]` | What ends a reply sent in quad I/O, tried on the unit ([below](#the-quad-reply-test)) |
 
 - A file request while the slave is not answering fails with status 3 (`the slave is not answering`), not
   1 (refused volume): restart the unit.
@@ -107,6 +119,25 @@ A refused image adds `refusal` (S-05.024), a failed release adds `release`. With
 `the last plain start did not fail, or none was tried`. Layout: `opxy_start_report()` in
 `src/include/waffle/board/opxy_services.h`.
 
+## The slave's boot stream
+
+`dev-stream` (request 40) prints how this start sent the slave its boot stream, at any time in that start,
+in every build but a byte-by-byte one, `BOOT_LINK_FC=0`, which answers `bad request`
+([Test OS](Test-OS#the-slaves-stream-by-the-controllers-flow-control)). It reads only. For example:
+
+```
+this start's stream: by the controller under flow control, fed by DMA
+  outcome:  streamed, ended at the FINAL block; 120.500 ms from the wait for the ready line
+  bridge:   linked
+  sent:     412 sessions, 437 parts by DMA, 421376 bytes by the controller, 0 one at a time
+  pacing:   guard 200 us, 85.547 ms in the guards; 3 parts began with the line high, 0.030 ms waited, the longest 12 us
+  held:     SPI_STAT.FCS set in 2400 of 91000 samples, in 380 parts, the first at byte 16
+  fell back: no
+```
+
+After a fall-back it names the cause, the session and the byte, and the driver's account of the part that
+failed. Layout: `opxy_stream_report()` in `src/include/waffle/board/opxy_boot.h`.
+
 ## Timing the package check
 
 | Request | What it times |
@@ -119,8 +150,8 @@ For `dev-check` and `dev-extract`, copy the package, run `sync`, and **do not ej
 install). Nothing is written, so the package still installs. All three are refused during a long
 operation, a scan or install, or a host-link transfer.
 
-`dev-extract` raises the bridge to its fastest working rung first (S-09.075) and lowers it to plain mode at
-the end (S-09.078). USB is not serviced during the link tests, usually under a second. If the tool says the
+`dev-extract` raises the bridge first as an install does (S-09.075): to single I/O at 50 MHz (rung 2), or
+the fastest rung below it that works. It lowers it to plain mode at the end (S-09.078). USB is not serviced during the link tests, usually under a second. If the tool says the
 slave is absent, installs are refused until a restart; restart too if it says the slave could not be told
 the link is plain.
 
@@ -131,10 +162,57 @@ the link is plain.
 | `dev-link-record` | The link's record for this start (S-09.070 to S-09.079): the last negotiation per rung, whether the slave is settled (if not, restart), the last 16 fall-backs, the last link test's faults |
 | `dev-link-test [N]` | N tests (default 16, 1 to 255) of each length from 12 bytes to 64 KiB on rungs 1 to 4 and plain mode; a table of passes, faults and speed against plain (under 1 is faster) |
 
-`dev-link-test` needs no package, writes nothing to the eMMC and sends only echoes, `0x19`, `0x1A` and
+An install raises the link no higher than rung 2; the quad I/O rungs 3 and 4 are run only by
+`dev-link-test` and `dev-quad-reply`. `dev-link-test` needs no package, writes nothing to the eMMC and sends only echoes, `0x19`, `0x1A` and
 `0x1B`. The default run sends about 17 MB in about 6 s, plus about 1 s per fault, bounded at 90 s. It is
 refused as the timing requests are, and without the slave. If the slave could not be told the link is
 plain at the end, restart. Reply formats: `src/include/waffle/devhost.h`.
+
+## The quad reply test
+
+Replies over the bridge travel in single I/O, because nothing yet shows the slave when a reply
+sent in quad I/O has ended. `dev-quad-reply` tries the candidate ends on the unit itself (S-09.080,
+S-13b.084): for each, the slave sends test replies in quad I/O, ends each one on that
+candidate's flag, and keeps a record of what its SPI controller showed; the master checks every
+word of each reply and then fetches the record in single I/O.
+
+    tools/testos_mon.py dev-quad-reply [N] [--cand tf-dma,tf-core,spif] [--ren 0,1]
+                                           [--clock 25,50,25f,50f] [--len 12,64,...] [--json]
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `N` | 16 | Test replies per cell, 1 to 4096 |
+| `--cand` | all three | `tf-dma`: the transmit-finished flag, fed by DMA; `tf-core`: the same, fed by the core; `spif`: the SPI-finished flag, read by a loop that reads nothing else |
+| `--ren` | `0,1` | The receive channel off and on, for the `tf-` candidates |
+| `--clock` | all four | The master at 25 or 50 MHz, `f` with its fast mode on |
+| `--len` | 12 to 65536 | The reply lengths, in bytes, whole 32-bit words |
+
+Each cell (a candidate, the receive channel, a clock and a length) is one request to the unit, bounded at
+120 s, so the default run is 140 cells. The table, per candidate and clock, one line per length:
+
+| Column | Meaning |
+| --- | --- |
+| `trials` | Test replies sent |
+| `whole` | Replies whose every word was right, the last included |
+| `flag` | Replies the candidate's flag ended |
+| `missing` | Replies whose flag did not come within the bound (30 ms); the reply was given up |
+| `last word` | Replies whose last word alone was wrong: a flag that came before the last word had left |
+| `a word` | Replies with another word wrong |
+| `broke` | Sessions that did not complete; the bridge was brought back and the run went on |
+| `delay cycles` | The flag's delay after the last word was fed, least and most, in the slave's cycles (400 a microsecond) |
+| `lines` | The data lines (D0 to D3) of every wrong bit: one line alone points at a stuck or open line |
+| `master RF` | Whether the master's receive-finished flag was set at the end of every reply |
+
+The first failure in a cell is printed under it with the slave's record: how the reply ended,
+`SPI_STAT`, the transmit word count and the DMA status at the end, and the times from the hand-over of
+its ready line. A verdict per candidate follows: `ended every reply and every reply was whole`, or where
+it failed first. `--json` prints every cell and the verdicts as JSON.
+
+The test writes nothing to the eMMC or the flash and sends nothing but its own requests; a session that
+breaks is followed by the bridge's usual way back (echoes and polls). Both processors are back in single
+I/O after each reply, and the run ends with the link plain and the slave answering. If the
+tool says the slave stopped answering, or did not answer after a cell, restart the unit. It is
+refused as `dev-link-test` is. Reply format: `OPXY_DEV_QUAD_REPLY` in `src/include/waffle/devhost.h`.
 
 ## Wire format
 

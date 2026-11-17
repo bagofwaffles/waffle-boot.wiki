@@ -28,15 +28,18 @@ Power switch on
    - the rest of its image fails its check: recovery;
    - three starts in a row did not finish: recovery;
    - otherwise it marks this start in the slot's **start log** and starts the main image.
-4. **Main image.** Reads the boot store, streams the running slot's image to the slave, and takes the boot
-   decision. It enters the **boot menu** when the boot keys are held, when the OS asked for the bootloader,
+4. **Main image.** Reads the boot store, streams the running slot's image to the slave (by DMA under the SPI
+   controller's flow control; a build option sends it byte by byte, [Test OS](Test-OS)), and takes the
+   boot decision. It enters the **boot menu** when the boot keys are held, when the OS asked for the bootloader,
    after an interrupted install, when **Start in boot menu** is on, or when the OS cannot be loaded.
    Otherwise it loads the OS.
 5. **OS.** The master reads the OS image from the eMMC's active boot partition through the slave, shows
    the hand-over frame, and hands both processors to the OS.
 
 The main image clears the start log's mark once it is up: at its menus, its battery wait, or an OS image
-staged and checked. A start that never gets there counts as unfinished.
+staged and checked. A start that never gets there counts as unfinished. On a normal start the main image
+also erases the log, once 256 or more entries are used or when it reads full or not valid
+([Flash Layout and Write Safety](Flash-Layout-and-Write-Safety#the-rules)).
 
 ## Slots and the trial start
 

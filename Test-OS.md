@@ -48,6 +48,10 @@ S-15.092 to S-15.094; S-15.170 says how to reach it).
 ### The color trail
 
 The panel changes color at each start-up milestone, so a unit that shows nothing else shows how far it got.
+The monitor and the installer leave the trail out and paint only a fatal stop (magenta). Once the early logo
+shows, they name each stage that starts in a gray line under it (`Starting: second processor`, `Starting: the
+eMMC`, ...), until the first screen. A unit that stops before the logo, in the PSoC's start-up, keeps what was on the
+panel.
 
 ## The USB monitor
 
@@ -83,6 +87,16 @@ developer menu. The bootloader stamps the cycle counter at each milestone
   record is cleared once read.
 - After a charge wait (on USB with the switch off), lines also show `since on`, from the
   `panel light sent` line.
+- The slave stream's own steps sit among the milestones, numbered 30 to 34: `stream ready wait` and
+  `stream ready` (S-09.003's wait), `stream opened`, `stream first header`, `stream last byte`.
+- `stream split` (two lines) divides the stream's time from that wait to its end: the wait, the byte
+  transfers, the ready line's windows (with `BOOT_LINK_FC`, the sends), the ready samples, the waits on a
+  high line (or the sends' time beyond the wire), the chip select, and the rest, the loop's own.
+  `stream blocks` counts blocks, fill or header-only blocks, sessions and bytes; `stream bytes` gives a
+  transfer's average, shortest and longest, less a counter read, and the bytes' time on the wire alone
+  (`stream sends` with `BOOT_LINK_FC`); `stream longest waits` lists the eight longest, each with the
+  bytes sent before it and its block; `stream measuring` gives the counter reads the split adds and their
+  cost.
 - In the boot menu, `testos_mon.py log` prints the same report. A trial start has no serial port.
 
 ## The slave's ready line after a byte
@@ -99,8 +113,29 @@ then read good means 50 MHz is marginal on that unit.
 
 ## The slave's stream by the controller's flow control
 
-`BOOT_LINK_FC=1` sends the slave's boot stream through SPI0's FIFO, paced by the controller's flow control
-on PA6. It is off by default and in every release; try it only as a trial, and leave the installer with 8
-at the commit, so that the next start is the old bootloader's:
+The default build sends the slave's boot stream by DMA4 feeding SPI0, paced by the controller's flow control
+on PA6, so the core is off the stream (`BOOT_LINK_FC=2`, S-09.009, S-13b.023). `BOOT_LINK_FC=0` builds the
+byte-by-byte send, PA6 sampled before each byte (S-13b.022), and `BOOT_LINK_FC=1` a send under flow control
+fed by the core. Try a build that changes the send only as a trial, so that the next start is the old
+bootloader's:
 
-    make installer test-os-mon BOOT_LINK_FC=1 BOOT_TIMING=1 BUILD=build/linkfc
+    make installer test-os-mon BOOT_TIMING=1 BUILD=build/linkdma
+    make installer test-os-mon BOOT_LINK_FC=0 BOOT_TIMING=1 BUILD=build/bytes
+
+- Each session goes in parts, a block's header alone and then its payload, each part once PA6 reads low
+  and at least `BOOT_LINK_GUARD_US` (default 200 µs) after the last part ended. Before a session, a piece of
+  up to 1,024 bytes or a new block, that time passes with the chip select high.
+- A part the controller gives up with PA6 low (a DMA error, a stall, no end of the transmit) sends the rest
+  of the stream byte by byte, as `BOOT_LINK_FC=0` sends it, from the first byte not sent, in the same start, once. A part
+  the slave holds for T_STREAM ends the stream, as a held byte does.
+- The slave checks its L1 code before it answers the bridge or touches the eMMC (S-09.019): a damaged stream
+  ends with the slave not answering, not running. `BOOT_L1_CHECK=0` leaves it out, and `BOOT_L1_CHECK=1` adds
+  it to a `BOOT_LINK_FC=0` build.
+- The master cannot restart the slave, so a stream it sent whole but the slave did not take whole still ends
+  with the slave absent for that start; the next start tries again.
+
+The boot log has a line with the way, the sessions, bytes and time, any fall-back and whether the bridge
+linked; `testos_mon.py dev-stream` prints the same at any time in that start
+([Developer Host Link](Developer-Host-Link#the-slaves-boot-stream)). With `BOOT_TIMING=1`, `stream by DMA`
+gives the parts, the guards' time, the parts that began with PA6 high and how often `SPI0_STAT.FCS` read set
+while the parts ran (the slave holding the controller), and `stream fall-back` whether and where it fell back.
