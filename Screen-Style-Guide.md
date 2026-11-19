@@ -96,7 +96,7 @@ above (text, dim, faint, unlit, rule, the status bar) stay as they are.
 Amber becomes `BDD7` (BDBDBD), red `8430` (848484), green `A534`
 (A5A5A5), dark amber `5AEB` (5A5D5A) and dark red `39E7` (393C39).
 Lines, layout and keys do not change. The setting is kept in
-`/yaffs2/bootloader.settings` with developer mode (S-15.172). The installer
+the running slot's settings sector with the others (S-15.172). The installer
 draws in gray always, all but its display check's strip of colors, which
 tests that the panel shows them.
 
@@ -172,6 +172,9 @@ These rules are fixed: only the maintainer changes them.
   the same way, on key 1 with no other key down (S-15.116). A knob click
   never starts a hold, and the white knob confirms nothing. A factory reset
   is always confirmed, from every menu that offers it.
+- Keys pressed before the boot menu's first screen, while `Loading boot menu...` shows among them, do
+  nothing, and a key still down when it opens acts only after it has been let go and pressed again
+  (S-15.013).
 - The result of a removal or a reset is a view of its own, left with 8 alone.
 - A setting shows its state as the item's hint (`Protected writes` `Off`,
   or `On` in red; `Developer mode` `On` or `Off`). Settings live on
@@ -188,8 +191,9 @@ These rules are fixed: only the maintainer changes them.
 - Settings: 1 Developer mode, 2 Protected writes, 3 Color, 5 MTP target,
   6 Start in boot menu; never a digit the white knob also gives.
 - Start in boot menu is off by default. On, every start that would boot
-  the OS opens the boot menu instead (S-15.175). It is kept in the SPI
-  flash, not in the settings file; when it cannot be saved, Settings says
+  the OS opens the boot menu instead (S-15.175). It is kept with the
+  other settings in the running slot's settings sector in the SPI flash;
+  when it cannot be saved, Settings says
   so and the item shows what the next start will read.
 - 6 Restart after an install that completed and after an OS write that
   succeeded is Continue to the OS; elsewhere on the developer menu it is
@@ -198,6 +202,13 @@ These rules are fixed: only the maintainer changes them.
   even with Start in boot menu on (S-15.190). Those two keys and a host's
   request (`continue-os`, S-10c.076) start it. Its screen says that the
   unit is restarting to start the OS.
+- After a failed first-stage write (a build with the first-stage step
+  switched on), until the first stage is written: no key and no host
+  request restarts the unit or starts the OS. Continue to the OS, the
+  restart, a host's reboot request and the developer menu's restart do
+  nothing, and the last rows of every screen say why (`fs held`, red):
+  the first stage is not written, the unit stays on, and installing the
+  same package again writes it (S-02.071).
 - System holds the key test, the volume calibration reset, the content
   packs, the format and the factory reset. The format is shown on every
   unit, whatever developer mode is; the developer menu offers no reset.
@@ -216,9 +227,10 @@ These rules are fixed: only the maintainer changes them.
   the protected writes or starts a scan: a scan starts only when the host
   releases the disk.
 - Shift + 8 leaves the key test.
-- The color setting is on by default; off draws in gray (S-15.173).
-- The settings are kept in one file, each at its default when the file is
-  missing or corrupt (S-15.172).
+- The color setting is off by default; off draws in gray (S-15.173).
+- The settings are kept per slot in the SPI flash, each at its default
+  when the slot's settings sector holds no valid record for the image it
+  runs (S-15.172).
 - The main screen shows the failed-start notice only when this boot's start
   of the OS failed (S-15.163): under the items, `The OS could not be
   started.` and a `   Reason: …` line; for an image marked encrypted the

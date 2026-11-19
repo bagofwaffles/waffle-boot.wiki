@@ -28,9 +28,8 @@ With **Protected writes** off (the default), a package installs content and the 
 the bootloader or the first stage.
 
 > **Warning.** With Protected writes on, an install writes the package's bootloader into a slot in place of
-> waffle-boot, and can write the package's first stage. The unit asks for a 5 s hold of 1 before each.
-> Skip both (8). A power cut while the first stage is written leaves a unit that only a flash programmer
-> brings back.
+> waffle-boot. The unit asks for a 5 s hold of 1 first; skip it with 8. A package's first stage is never
+> written: its step shows `Skipped: not in this version`.
 
 ## If it does not work
 
@@ -39,4 +38,5 @@ the bootloader or the first stage.
 | `No valid package found` | No file with `tfw` in its name in the disk's top folder, or the package was refused. The reason line says why |
 | `Upgrade failed.` or `Installation failed.` | A step failed; its row says which. Switch off and on, then install again |
 | `The last install did not finish.` | The unit stopped mid-install. Install the same package again |
+| `Bootloader  Skipped: written, runs on restart` | The same package was installed again before a restart: its bootloader is already in the other slot and starts after the next restart |
 | `OS needs reinstalling: install a TE firmware update` | The OS on the eMMC is stored encrypted, which waffle-boot cannot load. An install of the OS writes it in a form it can |
