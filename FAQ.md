@@ -3,6 +3,11 @@ Yes, with the installer: follow [How to Install](How-to-Install). waffle-boot is
 but not widely: use it with caution. A failed install can leave a unit that needs a flash programmer. See
 [Status and Roadmap](Status-and-Roadmap).
 
+**And on an OP-1 Field?**
+Yes, with initial support from 0.9.48: its installer goes on by the unit's own OS write, as in
+[How to Install](How-to-Install). It has run on one unit; the Bluetooth and backplane updates and package
+installs have not yet run on one.
+
 **Does this contain Teenage Engineering's firmware?**
 No. waffle-boot is a clean-room implementation, not a decompilation. See
 [Clean-Room Rules and Contributing](Clean-Room-Rules-and-Contributing).
@@ -35,7 +40,8 @@ writes it in a form waffle-boot can load. See [Updating the OS](Updating-the-OS)
 No. It removes user data, logs and content packs only. See [Boot Menu](Boot-Menu#factory-reset).
 
 **Does waffle-boot update the Bluetooth or backplane chips?**
-Not yet. Those install steps are switched off and show `Skipped: not in this version`.
+It can: choose BLE, BLE bootloader or Backplane on the install's list. These steps are not tested on a unit
+yet.
 
 **Which computer can I use for recovery?**
 A computer with Chrome or Edge, with [the page](https://bagofwaffles.github.io/waffle-boot/). Or macOS
@@ -43,7 +49,7 @@ or Linux, with Python 3 and a clone of this repository, for `tools/wbrecover.py`
 [How to Recover](How-to-Recover#write-a-slot-from-a-computer).
 
 **How do I tell two builds apart on screen?**
-The status bar shows the version, and in recovery the front's too (`v0.9.13 F16`). Run `make bump-version`
+The status bar shows the version, and in recovery the front's too (`v0.9.13 F21`). Run `make bump-version`
 before each build you put on a unit.
 
 **Where do I report a problem?**

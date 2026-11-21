@@ -135,8 +135,11 @@ body's left edge (x 16).
 | `keys` | a sentence naming keys | gray, the `` `spans` `` amber, a digit's span a key badge |
 | `item` | `D Label` or `D Label\tHint` | the digit's key badge in column 0, the label white from column 3, the hint gray, right-aligned |
 | `item-on` | as `item` | the hint red (a setting that is on and needs care) |
-| `armed` | as `item` | the whole row red, its badges too: a destructive item whose key is being held to confirm it |
+| `armed` | as `item` | the whole row red, its badges too: an item whose key is being held to confirm it |
 | `back` | `8 Back to <Screen>` | the digit's key badge, the label gray |
+| `pick` | `D Label\tDetail\tNo` | indented: the digit's key badge in column 4, the label white from column 7, the detail white from column 23, the state gray, right-aligned |
+| `pick-on` | as `pick`, `Yes` | the state black on a solid red block, so that it stands apart from `No` in gray too |
+| `pick-off` | `D Label\tWhy` | indented, all gray: the digit plain in column 4, the label from column 7, why it cannot be picked from column 23 |
 | `ok` | a sentence | a green `+` in column 0, the sentence green from column 3 |
 | `warn` | a sentence | an amber `!` in column 0, the sentence amber from column 3 |
 | `error` | a sentence | a red `!` in column 0, the sentence red from column 3 |
@@ -147,7 +150,7 @@ body's left edge (x 16).
 | `step-fail` | `Label\tStatus` | a red `x`, the label white, the status red from column 19 |
 
 A tab means something only in the styles with parts (`item`, `item-on`,
-`armed`, `back`, `kv`, `step-*`); elsewhere it shows as `?`. The log
+`armed`, `back`, `kv`, `step-*`, `pick*`); elsewhere it shows as `?`. The log
 gets the text with the backquotes of a `keys` line and of the styles with
 parts removed, and each separating tab written as two spaces.
 
@@ -176,7 +179,7 @@ These rules are fixed: only the maintainer changes them.
   order. Gaps are fine: a digit keeps its meaning wherever it is shown.
 - Digit 8 leaves a screen. Every screen below the main screen that a key
   leaves is left with 8: as `8 Back to <the screen it returns to>`, or as
-  `8 Skip` where it declines what the screen asks; no screen is left with
+  `8 Cancel` where it declines what the screen asks; no screen is left with
   "any key". The main screen has nothing to go back to, so 8 is no item there. Its
   items keep fixed numbers from 1; an item that is hidden (the developer menu,
   3, while developer mode is off) leaves its number unused. The upgrade screen goes back only while
@@ -188,8 +191,10 @@ These rules are fixed: only the maintainer changes them.
   with the seconds left (`Release to cancel`). Held the whole 5 s, the
   action runs once, and the key's release does nothing more. Released
   earlier, or any other key down, only cancels and draws the screen as it
-  was. The confirmation of a protected component before an install is held
-  the same way, on key 1 with no other key down (S-15.116). A knob click
+  was. The selection of an install's parts is held the same way, on key 1
+  with no other key down and a part at `Yes` (S-15.116); there the item
+  names its hold in its label, `1 Install selected (hold for 5 s)`, with no
+  hint, armed or not. A knob click
   never starts a hold, and the white knob confirms nothing. A factory reset
   is always confirmed, from every menu that offers it.
 - Keys pressed before the boot menu's first screen, while `Loading boot menu...` shows among them, do
@@ -219,8 +224,8 @@ These rules are fixed: only the maintainer changes them.
   other settings in the running slot's settings sector in the SPI flash;
   when it cannot be saved, Settings says
   so and the item shows what the next start will read.
-- 6 Restart after an install that completed and after an OS write that
-  succeeded is Continue to the OS; elsewhere on the developer menu it is
+- 6 Restart after an install that completed, after a canceled selection
+  and after an OS write that succeeded is Continue to the OS; elsewhere on the developer menu it is
   the plain restart, which repeats this boot's reason.
 - Continue to the OS restarts the unit, and that one start boots the OS
   even with Start in boot menu on (S-15.190). Those two keys, the main
@@ -230,22 +235,15 @@ These rules are fixed: only the maintainer changes them.
   unit, and that one start boots the OS from the drive's `/os.ldr` even
   with Start in boot menu on (S-15.194, S-04.014); it writes nothing to
   the eMMC. Its screen says that the unit is restarting to start it.
-- After a failed first-stage write (a build with the first-stage step
-  switched on), until the first stage is written: no key and no host
-  request restarts the unit or starts the OS. Continue to the OS, the
-  restart, a host's reboot request and the developer menu's restart do
-  nothing, and the last rows of every screen say why (`fs held`, red):
-  the first stage is not written, the unit stays on, and installing the
-  same package again writes it (S-02.071).
 - System holds the key test, the volume calibration reset, the content
   packs, the format and the factory reset. The format is shown on every
   unit, whatever developer mode is; the developer menu offers no reset.
 - Developer mode is off by default, and the Settings item alone sets it. It
   shows the developer menu and adds the USB serial port.
-- The protected-writes item is on Settings alone. Holding 2 shows its
-  prompt with the bar and turns it on at 5 s; one press turns it off. A
-  host install after reason 40, whose screen has no way back, runs with it
-  off.
+- The protected-writes item is on Settings alone. While it is off, 2 opens
+  its screen, Protected Writes, where 2 held for 5 s turns it on; while it
+  is on, 2 turns it off at once. A host install after reason 40, whose
+  screen has no way back, runs with it off.
 - One MTP item, whose interface follows the MTP target setting; 8 turns
   MTP off.
 - The OS write has its own screen: its steps and their progress, and on a
@@ -306,8 +304,10 @@ newer), and each PNG carries it: after `make bump-version`, redraw them, or
 | --- | --- |
 | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/main.png" width="480" alt="Main Menu"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/main-states.png" width="480" alt="Main Menu with every state"> |
 | Main Menu | developer mode on, the second processor absent, the OS to reinstall, protected writes on |
-| <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/settings.png" width="480" alt="Settings"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/option.png" width="480" alt="Protected Writes"> |
-| Settings | the protected-writes prompt, 2 held for 2 of the 5 s |
+| <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/settings.png" width="480" alt="Settings"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/settings-color.png" width="480" alt="Settings, color on"> |
+| Settings | Settings with the color on |
+| <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/option.png" width="480" alt="Protected Writes"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/option-held.png" width="480" alt="Protected Writes, 2 held"> |
+| Protected Writes, from Settings' 2 while it is off | its 2 held for 2 of the 5 s |
 | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/system.png" width="480" alt="System"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/system-armed.png" width="480" alt="Factory reset held"> |
 | System, with content packs | the factory reset, 7 held for 2 of the 5 s |
 | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/info.png" width="480" alt="Device Info"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/keytest.png" width="480" alt="Key Test"> |
@@ -317,13 +317,17 @@ newer), and each PNG carries it: after `make bump-version`, redraw them, or
 | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/format.png" width="480" alt="Format Drive"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-wait.png" width="480" alt="Install Firmware"> |
 | Format Drive | Install Firmware, waiting for a package |
 | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-run.png" width="480" alt="Installing"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-done.png" width="480" alt="Done"> |
-| a run in progress | a run done: the BLE and backplane parts skipped, not in this version |
-| <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-failed.png" width="480" alt="Failed"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/settings-color.png" width="480" alt="Settings, color on"> |
-| a run failed | Settings with the color on |
+| a run in progress | a run done: the BLE installed, its bootloader already installed, the backplane left at `No` |
+| <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-failed.png" width="480" alt="Failed"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-select.png" width="480" alt="The parts of a package"> |
+| a run failed | the parts of a package, as the list opens: every row at `No` |
+| <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-picked.png" width="480" alt="Parts chosen"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-held.png" width="480" alt="Install selected held"> |
+| two parts at `Yes`, the bootloader among them; a row that cannot be picked, up to date | 1 held for 2 of the 5 s |
 | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/main-failed.png" width="480" alt="The OS not started"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/info-failed.png" width="480" alt="Device Info after it"> |
 | Main Menu: the start failed when the second processor stopped answering | Device Info: the step, the request and where it broke |
-| <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/system-lost.png" width="480" alt="System, the slave lost"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-confirm.png" width="480" alt="Confirm Install"> |
-| System while the second processor does not answer | the bootloader's confirmation before a run, digit 1 held for 2 of the 5 s |
+| <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/system-lost.png" width="480" alt="System, the slave lost"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-canceled.png" width="480" alt="Nothing installed"> |
+| System while the second processor does not answer | the selection canceled: nothing installed, 6 restarts, 8 goes back |
+| <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-sig-prompt.png" width="480" alt="The signature does not match"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/upgrade-signed.png" width="480" alt="A valid package's parts"> |
+| a package whose signature does not match: 1 held for 5 s goes on to its parts, 8 cancels | a package with a valid signature: `Signed by TE` under the list |
 | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/oswrite-run.png" width="480" alt="Write OS"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/continue-restarting.png" width="480" alt="Restarting to start the OS"> |
 | Write OS (developer menu, 5), the write running | Continue to the OS |
 | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/oswrite-done.png" width="480" alt="Write OS done"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/oswrite-failed.png" width="480" alt="Write OS failed"> |
