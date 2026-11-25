@@ -1,6 +1,6 @@
 How the boot menu's screens look and read, so that a new screen or line fits
-with the rest. The lines themselves are in `src/s15_lines.c` and
-`src/s15_menu.c`. Everything here may change except the rules under
+with the rest. The lines themselves are in `src/core/ui/lines.c` and
+`src/core/ui/menu.c`. Everything here may change except the rules under
 [Menus and keys](#menus-and-keys), the gray formula (S-15.173) and the
 hand-over frame (S-15.132). The pictures in `docs/ui/` are drawn by the
 bootloader's own code (`tools/ui-shots.sh`); see [The screens](#the-screens).
@@ -46,7 +46,7 @@ opens a second page, `Device Info 2`, left with `8 Back to Device Info`.
 ### Bar colors
 
 The bars are flat, with no texture. The constants are in
-`src/include/waffle/s15_console.h` (`S15_MARK_*` for the squares).
+`src/include/waffle/ui/console.h` (`S15_MARK_*` for the squares).
 
 | Bar | Fill | Squares |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ under `Writing slot N: keep the power on`. On every way into recovery,
 
 Spleen 8 × 16 (`src/third_party/spleen`, BSD-2-Clause) for all text, the
 bars included: 8 pixels wide, 16 tall, 12 above the baseline and 4 below.
-`tools/bdf2c.py` generates `src/display_font.c` (glyphs 0x20–0x7E) from
+`tools/bdf2c.py` generates `src/core/display/font.c` (glyphs 0x20–0x7E) from
 the BDF file. Do not shrink text to fit: reword, or split the screen.
 
 The title bar's text is a larger bold cut, 10 × 17 with capitals 14 tall,
@@ -218,22 +218,25 @@ A description of the screens as they are now, free to change within the rules ab
 
 | Screen | Items |
 | --- | --- |
-| Main Menu | 1 Install firmware, 2 Settings, 3 Developer menu (while developer mode is on), 4 and the help key Device Info, 5 System; then 7 Continue to OS at the bottom, set apart by a blank row or by the failed-start notice. 6 is no item |
-| Settings | 1 Developer mode, 2 Protected writes, 3 Display, 5 MTP target (with mtp-two-items), 6 Start in boot menu, 7 Host link |
+| Main Menu | 1 Install firmware, 2 Settings, 3 Developer menu (while developer mode is on), 4 and the help key Device Info, 5 System, 6 OS files (no item where the board lists none, as in the test OS); then 7 Continue to OS at the bottom, set apart by a blank row or by the failed-start notice. With the developer menu and a notice the blank row over the items goes, so that nine rows hold them |
+| OS Files | 1 to 7 the OS files of `/os`, each with its size, in name order (a header says when there are more), 8 Back to Main Menu; an empty or unreadable folder says so |
+| OS File | 1 Install (hold to select), 2 Boot once, 5 Remove (hold to select), 8 Back to OS Files; Install is the OS write, and 8 on its result goes back to OS Files; a removal's result is a view left with 8 alone |
+| Settings | 1 Developer mode, 2 Protected writes, 3 Display, 5 MTP target (with mtp-two-items), 6 Start in boot menu, 7 Host link (`On, no hold` in red while Developer's 4 is on) |
 | Display | 3 Color, 6 Boot logo (its state as the hint: `Built-in`, `Custom`, `No room`, `Unavailable`; the last two open nothing; no item without the logo's store, as in the test OS), 8 Back to Settings; Color is saved with Settings' items |
 | Protected Writes | 2 Turn on (hold to select), 8 Back to Settings; off again after every restart; while it is on, Settings' 2 turns it off at once |
 | System | 1 Key test, 2 Reset volume calibration, 3 Remove content packs (when there are packs), 5 Format drive, 7 Factory reset (6 is no item); the format is shown on every unit, whatever developer mode is |
 | Boot Logo | 5 Remove (`Hold to select`, while one is stored), 8 Back to Display; the disk offered, a picture dropped and ejected opens its view: 1 Save (hold to select) saves it, 8 cancels; the result is a view left with 8 alone |
-| Developer | 2 MTP file transfer (one item, its interface the MTP target's; 8 turns MTP off), 3 Start /os.ldr once (does not write), 5 Write /os.ldr to boot partition, 6 Restart; it offers no reset |
+| Developer | 2 MTP file transfer (one item, its interface the MTP target's; 8 turns MTP off), 3 Start /os.ldr once (does not write), 4 Host link without hold (this start alone, the unit's key alone; `On` in red), 5 Write /os.ldr to boot partition, 6 Restart; it offers no reset |
 | Host Link | 1 Allow (hold to select), 8 Cancel; 60 s with no key cancels; the unit's own keys alone |
+| Backplane Link, Backplane Reset | A computer's PSoC request: 8 Cancel during its 15 s countdown, the unit's own key alone, no hold (the keys come from the PSoC); then, for the link, a screen with no key while the computer has it |
 | Key Test | Shift + 8 leaves it |
 | Recovery's slot menu (its main screen's 1) | 1 Try slot N once, 2 Make slot N the boot slot, 3 Keep slot N, 4 Put slot N's record back, each only where it applies and each confirmed by key 1 held for 5 s on the screen after it; while 3 is shown, 2 is not; 8 goes back |
 
 ## Behavior
 
 - Start in boot menu is off by default. On, every start that would boot the OS opens the boot menu
-  instead (S-15.175), but the one start after Continue to the OS or after the developer menu's start
-  of `/os.ldr` once. It is kept with the other settings in the running slot's settings sector in the SPI
+  instead (S-15.175), but the one start after Continue to the OS, after the developer menu's start
+  of `/os.ldr` once, or after an OS file's Boot once. It is kept with the other settings in the running slot's settings sector in the SPI
   flash; when it cannot be saved, Settings says so and the item shows what the next start will read.
 - Continue to the OS restarts the unit, and that one start boots the OS even with Start in boot menu on
   (S-15.190). The main screen's 7, the 6 Restart offered after an install that completed, after a
@@ -245,6 +248,9 @@ A description of the screens as they are now, free to change within the rules ab
   even with Start in boot menu on (S-15.194, S-04.014); it writes nothing to the eMMC. Like Continue
   to the OS it opens no screen of its own: a line under the screen it was chosen on (for a host's
   request, the screen showing) says that the unit is restarting to start it, and from then no key acts.
+- An OS file's Boot once is Start `/os.ldr` once for that file (S-15.204): the restart names the file's
+  place in the list (S-04.072), the next start lists `/os` again and loads the file at that place
+  (S-05.044), and DSP2 finds its copy among the files of `/os` by its length and CRC (S-09.083).
 - The OS write has its own screen: its steps and their progress, and on a failure the reason and what
   the eMMC was left with. 8 goes back to where it began (the developer menu, or for a host's write the
   screen it began on); after a success 6 restarts into the OS.
@@ -336,6 +342,8 @@ newer), and each PNG carries it: after `make bump-version`, redraw them, or
 | Write OS (developer menu, 5), the write running | Continue to the OS: the restarting line under the screen it was chosen on |
 | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/oswrite-done.png" width="480" alt="Write OS done"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/oswrite-failed.png" width="480" alt="Write OS failed"> |
 | the OS written, 8 back to the developer menu | the OS write failed: the step, the reason, what the eMMC was left with |
+| <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/os-files.png" width="480" alt="OS Files"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/os-file-held.png" width="480" alt="OS File, Install held"> |
+| OS Files, from the main screen's 6 | an OS file, its Install held for 2 of the 5 s |
 | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/info2.png" width="480" alt="Device Info 2"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/recovery-loading.png" width="480" alt="Loading recovery menu..."> |
 | Device Info 2, from Device Info's 1: the start log | the line under the logo on the way into recovery |
 | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/recovery.png" width="480" alt="Recovery"> | <img src="https://raw.githubusercontent.com/bagofwaffles/waffle-boot/main/docs/ui/recovery-slots.png" width="480" alt="Recovery: slots"> |
@@ -357,6 +365,6 @@ newer), and each PNG carries it: after `make bump-version`, redraw them, or
 2. Fit its lines into nine rows of 56 columns in the styles above; if they
    do not fit, split the screen or reword, never shrink the font.
 3. Put its items in digit order, with `8 Back to …` last.
-4. Write its lines into the code (`src/s15_menu.c`) and its test data
+4. Write its lines into the code (`src/core/ui/menu.c`) and its test data
    (`tests/vectors/s15/ui/screens.json`), and render it with
    `tools/ui-shots.sh` to check it by eye.

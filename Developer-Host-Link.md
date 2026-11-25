@@ -1,7 +1,9 @@
 The boot menu's **host link**: a small, versioned protocol that lets a computer or a web page read and write
 the unit's files, install a package and restart the unit, after one hold on the unit approves it. Any site
 or tool may use it; `docs/web/hostlink.js` (Web Serial or Web MIDI) and `tools/hostlink.py` are clients.
-The developer requests (memory, the second processor, hand-overs) are [below](#developer-requests).
+It also carries the PSoC's link as raw bytes and the PSoC's reset, for a computer's own PSoC bootloader
+tool, after a warning instead of the hold ([below](#the-psoc-bridge-and-reset)). The developer requests
+(memory, the second processor, hand-overs) are [below](#developer-requests).
 
 - **Host link** is a setting, on by default: Boot menu → **2 Settings → 7 Host link**. Off, the unit
   answers only HELLO, saying it is off, and refuses every change asked for over USB.
@@ -11,6 +13,12 @@ The developer requests (memory, the second processor, hand-overs) are [below](#d
 - **Safe reads need no approval**; changes and the reads of files' contents need it.
 - **Never from a computer**, approved or not: the factory reset and Protected writes. Protected writes
   applies to what a computer asks for exactly as at the unit.
+- **An OS image can go straight into RAM** and start from there, with nothing written: [below](#an-os-image-from-ram).
+- **For fast testing, Developer mode can skip the hold**: [below](#host-link-without-hold).
+- **The PSoC requests need no hold.** The keys come from the PSoC, so a PSoC that does not run could never
+  approve anything. The bridge and the PSoC reset need Host link on and nothing more: the unit always shows
+  a warning and counts down 15 s first, approved or not, and switching it off (or 8 on it, while the keys
+  work) stops them.
 
 ## The approval
 
@@ -30,6 +38,26 @@ Only the unit's own keys answer it: **1 held** allows, **8** refuses, and 60 s w
 a timeout. A knob click starts no hold. The screen it covered comes back after the answer. The computer
 reads the answer with SESSION. Until then every call that needs approval answers status 2, so a page can
 say "hold 1 on the unit".
+
+**The exception: the PSoC requests.** PSOC_OPEN and PSOC_RESET need no hold and no session. The unit warns
+and counts down 15 s instead ([below](#the-psoc-bridge-and-reset)), whether or not the session is approved.
+Every other call keeps the rule above.
+
+### Host link without hold
+
+With Developer mode on, **3 Developer menu → 4 Host link without hold** turns the hold off for this
+start (S-10c.137, S-15.202). While it is on, APPROVE is allowed at once, with no screen, and the session
+state is 5 (approved, no hold). Settings shows `7 Host link  On, no hold` in red, and so does the
+Developer item, so a unit in this state is easy to spot.
+
+- It covers every call and action the hold covers **but an install**: a package can write the SPI flash
+  (the bootloader's slots), so `install` still answers status 2 until the hold is given. A computer asks
+  with APPROVE again, and the unit shows its usual screen. The factory reset and Protected writes stay
+  never.
+- It is the unit's own key alone: a computer's key (`dev-key`) does not turn it. It is not saved: every
+  start begins with it off. Turning Developer mode off turns it off, and ends a session it allowed; so
+  does turning the item off.
+- It does not change the PSoC requests: they keep their warning and countdown.
 
 ## Framing
 
@@ -51,7 +79,9 @@ with no NUL, to the end of the request.
 ## Versions
 
 HELLO always answers, with the protocol's version and the oldest client version the unit serves. A
-client whose version is outside that range stops there. A newer client finds out what this unit has from
+client whose version is outside that range stops there. Version 2 adds the RAM calls, the RAM start and
+session state 5; a unit of version 2 still serves clients from version 1, and the two clients here work
+with a unit of version 1 (it lists no RAM calls). A newer client finds out what this unit has from
 HELLO's lists of calls, actions and roots; a call it does not have answers status 5.
 
 ## Calls
@@ -76,12 +106,21 @@ HELLO's lists of calls, actions and roots; a call it does not have answers statu
 | MKDIR | `18` | `path` | | needs approval |
 | RENAME | `19` | `from`, `00`, `to` (one root; no name in the way) | | needs approval |
 | RUN | `20` | `action:1`, its arguments | a job record | by its action |
+| RAM_OPEN | `21` | `size:4 sha256:32` | `have:4` | needs approval |
+| RAM_DATA | `22` | `offset:4`, up to 224 bytes | `have:4` | needs approval |
+| RAM_END | `23` | | refused: `why:1` | needs approval |
+| PSOC_OPEN | `30` | `entry:1`: 1 the bootloader-entry message first, 0 none | the PSoC record | warned: no approval |
+| PSOC_DATA | `31` | the bytes for the PSoC, up to 247 | the PSoC record, then the PSoC's bytes, up to 236 | warned: no approval |
+| PSOC_CLOSE | `32` | | the PSoC record, then the PSoC's last bytes | warned: no approval |
+| PSOC_STATE | `33` | | the PSoC record | safe |
+| PSOC_RESET | `34` | | the PSoC record | warned: no approval |
+| PSOC_EVENT | `7E` | (the unit's own) | `status 0`, the PSoC record | |
 | EVENT | `7F` | (the unit's own) | `status 0`, a job record | |
 
 Never from a host: the actions `10` (factory reset) and `11` (Protected writes), and SET's setting 2
 (Protected writes), approved or not. The developer requests (id `0x7D`) need developer mode and the
 approval. One table in the code holds this (`hl_calls`, `hl_actions` and `hl_settings` in
-`src/hostlink.c`); a unit test holds every id there once.
+`src/core/host/hostlink.c`); a unit test holds every id there once.
 
 `type` is 1 a file, 2 a directory. LIST's `next` is the index to ask from next, `FFFF` once the
 directory has no more. SET's setting 7 value 0 turns Host link off for this start, as a computer's key
@@ -97,7 +136,8 @@ the running slot (0 Slot 1, 1 Slot 2, `FF` not established), this start's reason
 Protected writes, 2 developer mode, 4 color, 8 MTP target macOS, 16 Start in boot menu, 32 Host link, 64
 the second processor answering, 128 the drive mounted), and the OS version in the metadata (4 × u16).
 
-**Session** states: 0 none, 1 pending, 2 approved, 3 refused, 4 timed out.
+**Session** states: 0 none, 1 pending, 2 approved, 3 refused, 4 timed out, 5 approved with no hold
+([Host link without hold](#host-link-without-hold)).
 
 ## Status codes
 
@@ -120,6 +160,7 @@ the second processor answering, 128 the drive mounted), and the OS version in th
 | 14 | the root takes no write |
 | 15 | the unit's own checks refused it |
 | 16 | the volume is not one this build reads (exFAT, or no FAT volume): "not readable by this build" |
+| 17 | the PSoC bridge is not open |
 
 ## Files
 
@@ -161,6 +202,7 @@ not files on a drive (MTP's writes to the drive do not look at it either), so it
 | restart | `04` | | the plain restart |
 | continue to OS | `05` | | Continue to the OS (as 7 on the main screen) |
 | restart into a mode | `06` | `mode:1` | as the firmware command's `EE`: 1 the upgrade screen's disk, 2 the serial port, 4 reason 50, else the upgrade screen over MIDI |
+| RAM start | `07` | | the image RAM_END accepted, started from RAM with no restart and nothing written ([below](#an-os-image-from-ram)) |
 | factory reset | `10` | | never |
 | Protected writes | `11` | | never |
 
@@ -178,6 +220,33 @@ during a job are answered after it. JOB asks for the record at any time.
 queued, 2 running, 3 done, 4 failed. Percent `FF`: not known. Error: a status code. A restart's record is
 done with the text `restarting` just before the unit goes.
 
+## An OS image from RAM
+
+To try a build of the OS without touching the drive, the boot partitions or the SPI flash (S-10c.135,
+S-10c.136, S-05.045):
+
+```
+tools/hostlink.py approve
+tools/hostlink.py ram-boot build/os.ldr
+```
+
+1. **RAM_OPEN** `size:4 sha256:32` makes room in the unit's memory (at most 8 MiB, the staging area's
+   size). The same size and hash again resume where the unit stands.
+2. **RAM_DATA** sends the bytes in order, as PUT_DATA does.
+3. **RAM_END** checks the whole: its size and SHA-256 (status 11), then the image check a start makes
+   (S-05.024: status 15, with `why:1`: 1 too long, 2 not an LDR stream, 3 refused flags, 4 a
+   destination outside L1, L2 and DDR, 5 to 8 over the staging area, the reserves or the record). An
+   image that passes stays in RAM until the session ends or another RAM_OPEN.
+4. **RUN `07`** starts it. On the OP-XY the image goes first to the second processor's staging area over
+   the bridge (S-09.084, the job at `to the second processor` with its percent), which checks its copy's
+   length and CRC-32 at the release, as a file start does. Then the job says `starting` and the unit
+   hands over to the OS from where it is, without a restart. The port goes away with that.
+
+Nothing is written: no file, no boot partition, no metadata, and not the start log (the start that
+opened the boot menu made its marks). A start that comes back (the second processor refused it, or its
+OS did not start) fails the job with the reason, draws the boot menu again, and the image is gone: send
+it again. After the second processor's OS did not start, restart the unit before the next try.
+
 ## The older paths
 
 The firmware command's transfers (`0D 02`, `03`, `05`) on CDC and over MIDI, the MIDI firmware transfer,
@@ -187,13 +256,112 @@ approved session. Without it they are refused with `84` and a text (`host link o
 puts the approval screen up, so a tool that tries again after the hold goes on. An install that comes
 that way still asks for its parts on the unit, after the warning for a package whose signature does
 not match. The same holds for these asked for through the Nordic's
-link; the PSoC's link, the unit's own, is not asked.
+link; the PSoC's link, the unit's own, is not asked. While a PSoC request holds the unit every one of them
+is refused with the text `busy: a computer has the backplane`, approved or not.
 
 The log (S-14) goes to the serial port only after the log-configuration request `B0`, which needs Host
 link on and the approved session like the changes above (without it the request is not taken); the log
 stops when the session ends. Frames a computer sends past the master, to the PSoC, the Nordic or the
 second processor (S-06.050's forwarding), are dropped without the approved session, but for a ping
 (`01`) or an info request (`09`), which only read; what those send back to the computer is not held.
+
+## The PSoC bridge and reset
+
+The PSoC (the backplane: keys, knobs, LEDs, the power switch and the battery) runs its own application and
+has its own serial bootloader. Two requests let a computer reach it through the master, to load a new PSoC
+application or recover one whose application is bad, with the computer's own tool for that bootloader's
+protocol. `tools/hostlink.py` carries the bytes; it holds no uploader.
+
+**The warning.** PSOC_OPEN and PSOC_RESET need Host link on, but no hold and no approved session: the
+keys come from the PSoC. The unit puts a warning over the screen it was on (Main Menu, Settings, Display,
+System, Device Info or the developer menu, with nothing under way; otherwise the request answers status 10)
+and counts down 15 s:
+
+```
+Backplane Link
+  A computer asks for the backplane link.
+  Keys stop working until the computer ends it.
+  ! Switch the unit off now to stop it.
+
+  Starts in 15 s.
+  8 Cancel
+```
+
+The reset's says `Backplane Reset`, `A computer asks to reset the backplane.`, `The whole unit switches off
+and starts again.` and `Resets in 15 s.`. **Switching the unit off stops either one.** The unit's own 8
+cancels it too, while the keys work; a key a computer sends does not. PSOC_CLOSE, END, Host link turned off
+and USB unplugged cancel it as well. Nothing in the countdown waits for a key or the PSoC: a unit whose PSoC
+did not answer at power-on (it opens the boot menu) counts down and opens the bridge all the same.
+
+**The bridge.** Once the countdown is over the master sends the PSoC's bootloader-entry message `0xEE`
+(with `entry` 1; send 0 for a PSoC already in its bootloader) and puts the link in raw mode. From then the
+computer does the whole bootloader protocol: each PSOC_DATA's bytes go to the PSoC as they are, whole or
+not at all (status 10 and nothing written when there is no room), and each reply carries what the PSoC has
+sent since the last one, in order. The unit holds up to 2 KiB between requests; a reply that cannot carry
+all of it says how much is still held. A byte the unit could not hold is counted, never dropped silently.
+Nothing of the master's own goes onto the link while it is raw, and nothing else reaches the PSoC. The
+screen then says:
+
+```
+Backplane Link
+  A computer has the backplane link.
+  Keys do not work until the computer ends it.
+  To end it here, switch the unit off.
+```
+
+No key acts on it. While the link is raw the bootloader reads no PSoC message, so it does not see the
+switch; what the PSoC does when it is switched off then is up to the PSoC.
+
+**The end.** PSOC_CLOSE (also END, Host link off, or USB unplugged) frames the link again, greets the PSoC
+and says in the record whether it greeted; PSOC_CLOSE's reply carries the PSoC's last bytes. **The unit
+sends no exit packet of its own**: to start the PSoC's application, send the bootloader's exit packet
+through the bridge before PSOC_CLOSE. A PSoC that greets later is answered as at any time.
+
+**The reset.** For a PSoC that has greeted in this start, PSOC_RESET's countdown ends in the plain
+restart, the restart action's, whose first step is the PSoC reset request (`97 DE AD BE EF`). The restart
+goes through the PSoC's power, **the master's included**: the whole unit restarts and the session ends.
+The record says `resetting` just before.
+
+A PSoC that has not greeted may not take that request, and the plain restart would then leave the unit
+waiting with its screen dark. So it gets the request **alone**: the unit shuts nothing down and writes
+nothing, says on its screen that it is resetting the backplane, and runs on (screen, USB, the switch) for
+up to 10 s, the record saying `resetting` with flag 4 and the seconds left. If the unit is still running
+then, the PSoC did not act on the request: the record says `ended` with flag 8, the menu comes back, the log
+says so, and the unit is usable as before (the bridge can reach a PSoC in its bootloader). Until then the
+other calls answer busy, and nothing the computer sends ends the wait.
+
+**While either is under way** the host link serves only SESSION, END, INFO, JOB and the PSoC calls; the
+rest answer status 10 (busy), a never one still 3. The older paths are refused, no frame from a computer is
+forwarded to the PSoC, and of the developer requests only `ping`, `rd`, `dev-screen` and `dev-shot` answer.
+
+**The PSoC record**: `state:1 what:1 seconds:1 flags:1 overruns:4 held:2`. States: 0 none, 1 counting
+down, 2 open, 3 canceled, 4 ended, 5 resetting. What: 1 the bridge with the entry message, 2 the bridge
+without it, 3 the reset. Seconds: left of the countdown, or of the
+reset's wait. Flags: 1 the PSoC greeted when the bridge ended, 2
+it had greeted when the computer asked, 4 the reset's request went alone and the unit waits, 8 the PSoC did
+not act on that request. Overruns: the PSoC's bytes lost since the bridge opened. Held: its
+bytes the unit holds after this reply. The unit sends PSOC_EVENT with the record at each change of state and
+of the seconds, on the link the request came on.
+
+From a terminal:
+
+    tools/hostlink.py psoc-open               # the warning and countdown, then the bridge, 0xEE first
+    tools/hostlink.py psoc-open --no-entry    # the same, nothing sent first
+    tools/hostlink.py psoc-raw-tx '01 38 06 00 ...' 0.5   # send, print what comes back in 0.5 s
+    tools/hostlink.py psoc-close              # framed again; whether the PSoC greeted
+    tools/hostlink.py psoc-state
+    tools/hostlink.py psoc-reset              # the whole unit restarts
+
+From Python, for an uploader of your own:
+
+```python
+from hostlink import Client, SerialPort, PsocBridge, find_port
+
+b = PsocBridge(Client(SerialPort(find_port())))
+b.open(entry=True)              # PsocError if the countdown was stopped
+reply = b.exchange(packet, timeout=1.0)
+greeted = b.close()
+```
 
 ## A site installs a package
 
@@ -277,7 +445,7 @@ outside the drive can be reached, and the bootloader's own files on it (`os.ldr`
 The requests' payload is an opcode byte and its little-endian arguments in frames of id `0x7D`, framed as
 [above](#framing); the reply's payload starts with a status byte: 0 ok, 1 refused (developer mode off, or
 the access refused), 2 malformed, 3 the slave is not answering, 4 not approved. `frame()` and `crc8()` in
-`tools/testos_mon.py` are the reference; opcodes and reply layouts are in `src/include/waffle/devhost.h`.
+`tools/testos_mon.py` are the reference; opcodes and reply layouts are in `src/include/waffle/host/devhost.h`.
 
 ### Hand-over options
 
@@ -340,7 +508,7 @@ last plain start: The OS could not be started.
 A refused image adds `refusal` (S-05.024), a failed release adds `release`. A start from `/os.ldr`
 (S-05.035) begins `/os.ldr could not be started.` and adds `file`, the file's length and its copy's CRC. With no failed start it prints
 `the last plain start did not fail, or none was tried`. Layout: `opxy_start_report()` in
-`src/include/waffle/board/opxy_services.h`.
+`src/include/waffle/board/services.h`.
 
 ### The slave's boot stream
 
@@ -359,7 +527,7 @@ this start's stream: by the controller under flow control, fed by DMA
 ```
 
 After a fall-back it names the cause, the session and the byte, and the driver's account of the part that
-failed. Layout: `opxy_stream_report()` in `src/include/waffle/board/opxy_boot.h`.
+failed. Layout: `opxy_stream_report()` in `src/include/waffle/board/boot.h`.
 
 ### Timing the package check
 
@@ -389,7 +557,7 @@ An install raises the link no higher than rung 2; the quad I/O rungs 3 and 4 are
 `dev-link-test` and `dev-quad-reply`. `dev-link-test` needs no package, writes nothing to the eMMC and sends only echoes, `0x19`, `0x1A` and
 `0x1B`. The default run sends about 17 MB in about 6 s, plus about 1 s per fault, bounded at 90 s. It is
 refused as the timing requests are, and without the slave. If the slave could not be told the link is
-plain at the end, restart. Reply formats: `src/include/waffle/devhost.h`.
+plain at the end, restart. Reply formats: `src/include/waffle/host/devhost.h`.
 
 ### The quad reply test
 
@@ -435,7 +603,7 @@ The test writes nothing to the eMMC or the flash and sends nothing but its own r
 breaks is followed by the bridge's usual way back (echoes and polls). Both processors are back in single
 I/O after each reply, and the run ends with the link plain and the slave answering. If the
 tool says the slave stopped answering, or did not answer after a cell, restart the unit. It is
-refused as `dev-link-test` is. Reply format: `OPXY_DEV_QUAD_REPLY` in `src/include/waffle/devhost.h`.
+refused as `dev-link-test` is. Reply format: `OPXY_DEV_QUAD_REPLY` in `src/include/waffle/host/devhost.h`.
 
 ### Quad data replies
 
@@ -457,5 +625,5 @@ this start's quad data replies: taken up, ended with the link
   link:     rung 0 now
 ```
 
-Reply format: `OPXY_DEV_QUAD_DATA` in `src/include/waffle/devhost.h`.
+Reply format: `OPXY_DEV_QUAD_DATA` in `src/include/waffle/host/devhost.h`.
 
